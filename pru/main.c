@@ -186,7 +186,7 @@ extern void ow_search(int direction);
 extern void ow_sm_do(void);
 ///////////////////////////////// END OW ////////////////////////////////////////////
 
-////////////////////////////////// OT ///////////////////////////////////////////////
+////////////////////////////////// BEGIN OT ///////////////////////////////////////////////
 #define OT_INPIN 14 // pru0_in14
 #define OT_OUTPIN 14 // pru0_out14
 int ot_bus(void)
@@ -213,6 +213,37 @@ void ot_send_frame(enum ResponseCode code, uint32_t data)
 extern void ot_sm_do(void);
 extern void ot_transmit(uint32_t data);
 ///////////////////////////////// END OT ////////////////////////////////////////////
+
+////////////////////////////////// BEGIN DALI ///////////////////////////////////////////////
+#define DALI_INPIN 15 // pru0_in14
+#define DALI_OUTPIN 15 // pru0_out14
+int dali_bus(void)
+{
+    return __R31 & (1<<DALI_INPIN) ? 1 : 0;
+}
+
+void dali_set_bus(int v)
+{
+	if(v)
+	    __R30 &= ~(1<<DALI_OUTPIN);
+	else
+	    __R30 |= 1<<DALI_OUTPIN;
+}
+
+struct DaliData gDaliData;
+
+void dali_send_frame(enum ResponseCode code, uint32_t bit_count, uint32_t frame)
+{
+	uint32_t* u32Array = (uint32_t*)payload;
+	u32Array[0] = code;
+	u32Array[1] = bit_count;
+	u32Array[2] = frame;
+	pru_rpmsg_send(&transport, dst, src, payload, sizeof(uint32_t)*3);
+}
+
+extern void dali_sm_do(void);
+extern void dali_transmit(uint32_t data);
+///////////////////////////////// END DALI ////////////////////////////////////////////
 
 
 

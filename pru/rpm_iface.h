@@ -23,7 +23,13 @@ enum ResponseCode {
 	eOtNoResponse,
 	eOtFrameError,
 	eOtBusError,
-	eOtOk
+	eOtOk,
+    eDaliOk,
+    eDaliBusy,
+    eDaliLineBusy,
+    eDaliReceived,
+    eDaliRxError,
+    eDaliTxNotMirrored,
 };
 
 enum Commands
@@ -35,7 +41,8 @@ enum Commands
     eCmdOwWrite,
     eCmdOwRead,
     eCmdOwWritePower,
-    eCmdOtTransmit
+    eCmdOtTransmit,
+    eCmdDaliTransmit
 };
 
 #ifdef __cplusplus
