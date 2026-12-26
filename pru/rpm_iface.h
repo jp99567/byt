@@ -25,6 +25,7 @@ enum ResponseCode {
 	eOtBusError,
 	eOtOk,
     eDaliOk,
+    eDaliInternalError,
     eDaliBusy,
     eDaliLineBusy,
     eDaliReceived,

@@ -230,9 +230,7 @@ void dali_set_bus(int v)
 	    __R30 |= 1<<DALI_OUTPIN;
 }
 
-struct DaliData gDaliData;
-
-void dali_send_frame(enum ResponseCode code, uint32_t bit_count, uint32_t frame)
+void dali_send_backframe(enum ResponseCode code, uint32_t bit_count, uint32_t frame)
 {
 	uint32_t* u32Array = (uint32_t*)payload;
 	u32Array[0] = code;
@@ -242,7 +240,7 @@ void dali_send_frame(enum ResponseCode code, uint32_t bit_count, uint32_t frame)
 }
 
 extern void dali_sm_do(void);
-extern void dali_transmit(uint32_t data);
+extern void dali_transmit(uint32_t bit_count, uint32_t frame);
 ///////////////////////////////// END DALI ////////////////////////////////////////////
 
 
@@ -307,6 +305,12 @@ void process_message(void* data, uint16_t len)
     		return;
     	}
     	break;
+    case eCmdDaliTransmit:
+        if(len == sizeof(req->cmd) + sizeof(req->data[0]) + sizeof(req->data[1]))){
+            dali_transmit(req->data[0], req->data[1]);
+            return;
+        }
+      break;
     default:
       break;
     }
@@ -354,5 +358,6 @@ void main(void)
 
 		ow_sm_do();
 		ot_sm_do();
+		dali_sm_do();
 	}
 }
