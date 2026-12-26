@@ -1,11 +1,10 @@
+#!/usr/bin/python
 
 import paho.mqtt.client as mqtt
 from datetime import datetime, timedelta
 from time import sleep
 
 mqttc = mqtt.Client()
-mqttc.connect("172.16.53.1")
-mqttc.loop_start()
 
 tnow = datetime.now()
 
@@ -45,9 +44,28 @@ recvMsg = Msg()
 
 topic_svetlo = 'rb/ctrl/dev/SvetloWc'
 topic_pirWC = 'rb/stat/pirWC'
-mqttc.subscribe(topic_pirWC)
-mqttc.subscribe(topic_svetlo)
+
+def on_connect(client, userdata, flags, rc):
+    if rc != 0:
+        print(f"MQTT connection refused: {rc}")
+        return
+
+    print("MQTT connected")
+    for topic in (topic_pirWC, topic_svetlo):
+        result, _ = client.subscribe(topic)
+        if result != mqtt.MQTT_ERR_SUCCESS:
+            print(f"MQTT subscription failed for {topic}: {result}")
+
+def on_connect_fail(client, userdata):
+    print("MQTT connection failed; retrying")
+
+mqttc.on_connect = on_connect
+mqttc.on_connect_fail = on_connect_fail
 mqttc.on_message = recvMsg.onNewMessage
+mqttc.reconnect_delay_set(min_delay=10, max_delay=120)
+mqttc.connect_async("172.16.53.1")
+mqttc.loop_start()
+
 while True:
     sleep(5)
     tnow = datetime.now()
