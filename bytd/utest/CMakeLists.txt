@@ -20,6 +20,8 @@ add_executable(tests
     ../src/canbus.cpp
     ../src/hwif.cpp
     ../src/OnOffDevice.cpp
+    ../src/DaliBridge.cpp
+    dali_bridge.cpp
     kurenie.cpp
     svetla.cpp
 )
