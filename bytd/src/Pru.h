@@ -43,7 +43,7 @@ private:
 class Pru {
 public:
     Pru();
-    void send(const uint8_t* data, std::size_t len);
+    bool send(const uint8_t* data, std::size_t len);
     void setOwCbk(std::weak_ptr<PruRxMsg> rxMsg)
     {
         owRxMsg = rxMsg;

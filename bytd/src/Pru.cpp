@@ -37,14 +37,18 @@ void PruRxMsg::checkClear()
     }
 }
 
-void Pru::send(const uint8_t* data, std::size_t len)
+bool Pru::send(const uint8_t* data, std::size_t len)
 {
-
     auto rv = ::write(fd, data, len);
-
-    if((rv < 0) || ((unsigned)rv != len)) {
+    if(rv < 0) {
         LogSYSERR("pru write");
+        return false;
     }
+    if(static_cast<std::size_t>(rv) != len) {
+        LogERR("pru short write: {}/{}", rv, len);
+        return false;
+    }
+    return true;
 }
 
 Pru::Pru()
