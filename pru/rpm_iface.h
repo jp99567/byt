@@ -24,13 +24,13 @@ enum ResponseCode {
 	eOtFrameError,
 	eOtBusError,
 	eOtOk,
-    eDaliOk,
-    eDaliInternalError,
-    eDaliBusy,
-    eDaliLineBusy,
-    eDaliReceived,
-    eDaliRxError,
-    eDaliTxNotMirrored,
+    eDaliTxOk, // transmitted successfully
+    eDaliInternalError, // internal error - message from controller is invalid
+    eDaliBusy, // controller is busy by other transfer and cannot transmit
+    eDaliLineBusy, // DALI line is low (busy) - possible collision
+    eDaliReceived, // received a DALI frame successfully and payload is carried in the message
+    eDaliRxError, // error occurred during DALI frame reception - possible collision or invalid frame
+    eDaliTxNotMirrored, // transmitted but not mirrored on the bus - possible hw issue
 };
 
 enum Commands
@@ -43,7 +43,13 @@ enum Commands
     eCmdOwRead,
     eCmdOwWritePower,
     eCmdOtTransmit,
-    eCmdDaliTransmit
+    eCmdDaliTransmit // command to transmit a DALI frame, payload has to be carried in the message
+};
+
+// DALI payload
+struct DaliPayload {
+    uint32_t bit_count; // number of bits in the DALI frame without start bit=1
+    uint32_t frame; // DALI frame payload - LSB bit is bit0
 };
 
 #ifdef __cplusplus

@@ -72,6 +72,21 @@ static void receiveBit(int value)
     ++sRxBitCount;
 }
 
+
+static int check_and_set_bus(int value)
+{
+    if(!value){
+        // It is expected bus state is high otherwise collison has occurred.
+        if(!dali_bus()){
+            enterRxError();
+            dali_set_bus(1);
+            return 0;
+        }
+    }
+    dali_set_bus(value);
+    return 1;
+}
+
 static void finishRxFrame(void)
 {
     if(sRxBitCount){
@@ -241,7 +256,7 @@ void dali_sm_do(void)
                     sState = eStateTxPreTransition;
                 }
 
-                if(!dali_rx){
+                if(dali_rx){
                     send_status(eDaliTxNotMirrored);
                     sState = eStateRxIdle;
                     return;
@@ -257,15 +272,18 @@ void dali_sm_do(void)
         case eStateTxPreTransition:
             if(waitScheduledTime()){
                 int current_bit = (sFrame >> sBitidx) & 1;
-                dali_set_bus(!current_bit);
-                scheduleTimeEvent(cDurHalfBit);
-                sState = eStateTxSendBit;
+                if(check_and_set_bus(!current_bit)){
+                    scheduleTimeEvent(cDurHalfBit);
+                    sState = eStateTxSendBit;
+                }
             }
           break;
         case eStateTxSendBit:
             if(waitScheduledTime()){
                 int current_bit = (sFrame >> sBitidx) & 1;
-                dali_set_bus(current_bit);
+                if(!check_and_set_bus(current_bit)){
+                    return;
+                }
                 sBitidx--;
                 if(sBitidx < 0){
                     if(current_bit){
@@ -300,7 +318,7 @@ void dali_sm_do(void)
         case eStateWaitTxComplete:
             if(waitScheduledTime()){
                 sState = eStateRxIdle;
-                send_status(eDaliOk);
+                send_status(eDaliTxOk);
             }
             break;
         default:
