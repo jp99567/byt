@@ -12,7 +12,7 @@ enum DaliState
 	eStateRxIdle,
     eStateRxError,
 	eStateRxStart,
-    // ToDo
+    eStateRxReceive,
     eStateTxStart,
     eStateTxPreTransition,
 	eStateTxSendBit,
@@ -25,16 +25,15 @@ static unsigned sT0;
 static unsigned sScheduledT;
 static int sBitidx;
 static uint32_t sFrame;
+static uint32_t sRxBitCount;
+static unsigned sRxHighSince;
+static int sRxLastBus;
+static int sRxBoundaryPending;
 
 #define US2TICK(us) ((us)*200)
 
 #define cDurHalfBit US2TICK(416)
 #define cDurTolerance (cDurHalfBit/3)
-
-static int timeout(unsigned delay)
-{
-	return (timer() - sT0) > delay;
-}
 
 static void scheduleTimeEvent(unsigned delay)
 {
@@ -44,6 +43,149 @@ static void scheduleTimeEvent(unsigned delay)
 static int waitScheduledTime(void)
 {
     return (int32_t)(timer() - sScheduledT) >= 0;
+}
+
+static int timeWithinTolerance(unsigned elapsed, unsigned expected)
+{
+    return elapsed >= expected - cDurTolerance &&
+           elapsed <= expected + cDurTolerance;
+}
+
+static void enterRxError(void)
+{
+    int bus = dali_bus();
+
+    send_status(eDaliRxError);
+    sState = eStateRxError;
+    sRxLastBus = bus;
+    sRxHighSince = bus ? timer() : 0;
+}
+
+static void receiveBit(int value)
+{
+    if(sRxBitCount == 32){
+        enterRxError();
+        return;
+    }
+
+    sFrame = (sFrame << 1) | (value ? 1u : 0u);
+    ++sRxBitCount;
+}
+
+static void finishRxFrame(void)
+{
+    if(sRxBitCount){
+        dali_send_backframe(eDaliReceived, sRxBitCount, sFrame);
+        sState = eStateRxIdle;
+    }
+    else{
+        enterRxError();
+    }
+}
+
+static void receiveStart(void)
+{
+    unsigned now = timer();
+    int bus = dali_bus();
+
+    if(bus != sRxLastBus){
+        unsigned elapsed = now - sT0;
+        if(!bus || !timeWithinTolerance(elapsed, cDurHalfBit)){
+            enterRxError();
+            return;
+        }
+
+        sRxLastBus = bus;
+        sT0 = now;
+        sRxHighSince = now;
+        sRxBoundaryPending = 0;
+        sState = eStateRxReceive;
+    }
+    else if(now - sT0 > cDurHalfBit + cDurTolerance){
+        enterRxError();
+    }
+}
+
+static void receiveFrame(void)
+{
+    unsigned now = timer();
+    int bus = dali_bus();
+
+    if(sRxLastBus && now - sRxHighSince >= 3 * cDurHalfBit){
+        finishRxFrame();
+        return;
+    }
+
+    if(bus != sRxLastBus){
+        unsigned elapsed = now - sT0;
+
+        if(sRxBoundaryPending){
+            if(!timeWithinTolerance(elapsed, cDurHalfBit)){
+                enterRxError();
+                return;
+            }
+            sRxBoundaryPending = 0;
+            sT0 = now;
+            sRxLastBus = bus;
+            receiveBit(bus);
+            if(sState == eStateRxError){
+                return;
+            }
+        }
+        else if(timeWithinTolerance(elapsed, cDurHalfBit)){
+            sRxBoundaryPending = 1;
+            sT0 = now;
+            sRxLastBus = bus;
+        }
+        else if(timeWithinTolerance(elapsed, 2 * cDurHalfBit)){
+            sT0 = now;
+            sRxLastBus = bus;
+            receiveBit(bus);
+            if(sState == eStateRxError){
+                return;
+            }
+        }
+        else{
+            enterRxError();
+            return;
+        }
+
+        if(bus){
+            sRxHighSince = now;
+        }
+    }
+
+    if(bus && now - sRxHighSince >= 3 * cDurHalfBit){
+        finishRxFrame();
+        return;
+    }
+
+    if(!bus){
+        unsigned elapsed = now - sT0;
+        unsigned maxInterval = sRxBoundaryPending
+            ? cDurHalfBit + cDurTolerance
+            : 2 * cDurHalfBit + cDurTolerance;
+        if(elapsed > maxInterval){
+            enterRxError();
+        }
+    }
+}
+
+static void recoverRxError(void)
+{
+    unsigned now = timer();
+    int bus = dali_bus();
+
+    if(bus != sRxLastBus){
+        sRxLastBus = bus;
+        if(bus){
+            sRxHighSince = now;
+        }
+    }
+
+    if(bus && now - sRxHighSince >= 10 * cDurHalfBit){
+        sState = eStateRxIdle;
+    }
 }
 
 void dali_transmit(uint32_t bit_count, uint32_t frame)
@@ -75,8 +217,14 @@ void dali_sm_do(void)
             if(!dali_bus()){
                 sState = eStateRxStart;
                 sT0 = timer();
-                // ToDo
-            }   
+                sFrame = 0;
+                sRxBitCount = 0;
+                sRxLastBus = 0;
+                sRxBoundaryPending = 0;
+            }
+            break;
+        case eStateRxError:
+            recoverRxError();
             break;
         case eStateTxStart:
             if(waitScheduledTime()){
@@ -99,6 +247,12 @@ void dali_sm_do(void)
                     return;
                 }
             }
+            break;
+        case eStateRxStart:
+            receiveStart();
+            break;
+        case eStateRxReceive:
+            receiveFrame();
             break;
         case eStateTxPreTransition:
             if(waitScheduledTime()){
