@@ -12,6 +12,7 @@
 #include <mutex>
 #include <thread>
 #include <vector>
+#include "Event.h"
 
 class PruRxMsg {
     std::mutex lck;
@@ -52,6 +53,12 @@ public:
     {
         otRxMsg = rxMsg;
     }
+
+    event::IEvent<PruRxMsg::Buf>& getDaliEvent()
+    {
+        return daliEvent;
+    }
+    
     ~Pru();
 
 private:
@@ -60,4 +67,6 @@ private:
     std::thread thrd;
     std::weak_ptr<PruRxMsg> owRxMsg;
     std::weak_ptr<PruRxMsg> otRxMsg;
+    event::Event<PruRxMsg::Buf> daliEvent;
+
 };

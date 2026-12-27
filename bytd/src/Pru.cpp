@@ -125,6 +125,16 @@ void Pru::respond(const PruRxMsg::Buf buf)
     case pru::ResponseCode::eOtOk:
         send(otRxMsg);
         break;
+    case pru::ResponseCode::eDaliTxOk:
+    case pru::ResponseCode::eDaliTxCollision:
+    case pru::ResponseCode::eDaliInternalError:
+    case pru::ResponseCode::eDaliBusy:
+    case pru::ResponseCode::eDaliLineBusy:
+    case pru::ResponseCode::eDaliReceived:
+    case pru::ResponseCode::eDaliRxError:
+    case pru::ResponseCode::eDaliTxNotMirrored:
+        daliEvent.notify(std::move(buf));
+        break;
     default:
         LogERR("pru msg unknown {}", (int)code);
         break;

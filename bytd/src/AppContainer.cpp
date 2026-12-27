@@ -6,6 +6,7 @@
 #include "TxtEnum.h"
 #include "bytd/src/therm.h"
 #include "git_revision_description.h"
+#include "DaliBridge.h"
 
 std::string AppContainer::doRequest(std::string msg)
 {
@@ -222,9 +223,10 @@ void AppContainer::run()
     sched_kurenie();
 
     Meranie meranie_active_object(*meranie);
+    DaliBridge daliBridge(io_service, pru);
     ::sd_notify(0, "READY=1");
     io_service.run();
-    LogINFO("io service exited");
+    LogINFO("io_service.run exited");
     components.elektromer->store();
     components.vodomer->store();
 }
