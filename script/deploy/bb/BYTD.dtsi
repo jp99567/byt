@@ -18,6 +18,8 @@ git clone --branch v5.10.x-ti https://github.com/beagleboard/BeagleBoard-DeviceT
     
     # OTIN pru0_in14 P8_16
     # OTOUT pru0_out14 P8_12
+    # DALIIN pru0_r31_in15 P8_15
+    # DALIOUT pru0_r30_out15 P8_11
 */
 
 &am33xx_pinmux {
@@ -34,6 +36,8 @@ git clone --branch v5.10.x-ti https://github.com/beagleboard/BeagleBoard-DeviceT
                     P9_31(PIN_OUTPUT | MUX_MODE5)
                     P8_16(PIN_INPUT | MUX_MODE6)
                     P8_12(PIN_OUTPUT | MUX_MODE6)
+                    P8_15(PIN_INPUT | MUX_MODE6)
+                    P8_11(PIN_OUTPUT | MUX_MODE6)
                     P8_40(PIN_OUTPUT | MUX_MODE7)
                     P8_42(PIN_OUTPUT | MUX_MODE7)
                     P9_25(PIN_OUTPUT | MUX_MODE7)
