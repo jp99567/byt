@@ -7,15 +7,20 @@ extern unsigned timer(void);
 extern void dali_send_backframe(enum ResponseCode code, uint32_t bit_count, uint32_t frame);
 extern void send_status(enum ResponseCode code);
 
-enum OwState
+enum DaliState
 {
-	eDaliRxIdle,
-	eDaliRxReceiving,
-    eDaliTxStart,
-	eDaliTxSending,
+	eStateRxIdle,
+    eStateRxError,
+	eStateRxStart,
+    // ToDo
+    eStateTxStart,
+    eStateTxPreTransition,
+	eStateTxSendBit,
+    eStateWaitTxReleaseBus,
+    eStateWaitTxComplete
 };
 
-static enum OwState sState = eDaliRxIdle;
+static enum DaliState sState = eStateRxIdle;
 static unsigned sT0;
 static unsigned sScheduledT;
 static int sBitidx;
@@ -24,6 +29,7 @@ static uint32_t sFrame;
 #define US2TICK(us) ((us)*200)
 
 #define cDurHalfBit US2TICK(416)
+#define cDurTolerance (cDurHalfBit/3)
 
 static int timeout(unsigned delay)
 {
@@ -42,7 +48,7 @@ static int waitScheduledTime(void)
 
 void dali_transmit(uint32_t bit_count, uint32_t frame)
 {
-    if(sState != eDaliRxIdle){
+    if(sState != eStateRxIdle){
         send_status(eDaliBusy);
         return;
     }
@@ -54,7 +60,7 @@ void dali_transmit(uint32_t bit_count, uint32_t frame)
         send_status(eDaliInternalError);
         return;
     }
-    sState = eDaliTxStart;
+    sState = eStateTxStart;
     sBitidx = bit_count-1;
     sFrame = frame;
 
@@ -65,38 +71,82 @@ void dali_transmit(uint32_t bit_count, uint32_t frame)
 void dali_sm_do(void)
 {
     switch(sState){
-        case eDaliTxStart:
+        case eStateRxIdle:
+            if(!dali_bus()){
+                sState = eStateRxStart;
+                sT0 = timer();
+                // ToDo
+            }   
+            break;
+        case eStateTxStart:
             if(waitScheduledTime()){
                 int dali_rx = dali_bus();
                 dali_set_bus(1);
                 
                 int current_bit = (sFrame >> sBitidx) & 1;
-                if(current_bit){
+                if(!current_bit){
                     scheduleTimeEvent(2*cDurHalfBit);
+                    sState = eStateTxSendBit;
                 }
                 else {
                     scheduleTimeEvent(cDurHalfBit);
+                    sState = eStateTxPreTransition;
                 }
-
-                sState = eDaliTxSending;
 
                 if(!dali_rx){
                     send_status(eDaliTxNotMirrored);
-                    sState = eDaliRxIdle;
+                    sState = eStateRxIdle;
                     return;
                 }
             }
             break;
-        case eDaliTxSending:
-            if(sBitidx > 0){
-                if(waitScheduledTime()){
-                    dali_set_bus((sFrame >> (sBitidx - 1)) & 1);
-                    sBitidx--;
-                    scheduleTimeEvent(cDurSlot);
+        case eStateTxPreTransition:
+            if(waitScheduledTime()){
+                int current_bit = (sFrame >> sBitidx) & 1;
+                dali_set_bus(!current_bit);
+                scheduleTimeEvent(cDurHalfBit);
+                sState = eStateTxSendBit;
+            }
+          break;
+        case eStateTxSendBit:
+            if(waitScheduledTime()){
+                int current_bit = (sFrame >> sBitidx) & 1;
+                dali_set_bus(current_bit);
+                sBitidx--;
+                if(sBitidx < 0){
+                    if(current_bit){
+                        sState = eStateWaitTxComplete;
+                        scheduleTimeEvent(3*cDurHalfBit);
+                    }
+                    else {
+                        sState = eStateWaitTxReleaseBus;
+                        scheduleTimeEvent(cDurHalfBit);
+                    }
+                    return;
                 }
-            } else {
-                sState = eDaliRxIdle;
+                
+                int next_bit = (sFrame >> sBitidx) & 1;
+                if(next_bit == current_bit){
+                    sState = eStateTxPreTransition;
+                    scheduleTimeEvent(cDurHalfBit);
+                }
+                else {
+                    sState = eStateTxSendBit;
+                    scheduleTimeEvent(2*cDurHalfBit);
+                }
+            }
+            break;
+        case eStateWaitTxReleaseBus:
+            if(waitScheduledTime()){
+                sState = eStateWaitTxComplete;
                 dali_set_bus(1);
+                scheduleTimeEvent(2*cDurHalfBit);
+            }
+            break;
+        case eStateWaitTxComplete:
+            if(waitScheduledTime()){
+                sState = eStateRxIdle;
+                send_status(eDaliOk);
             }
             break;
         default:

@@ -306,7 +306,7 @@ void process_message(void* data, uint16_t len)
     	}
     	break;
     case eCmdDaliTransmit:
-        if(len == sizeof(req->cmd) + sizeof(req->data[0]) + sizeof(req->data[1]))){
+        if(len == sizeof(req->cmd) + sizeof(req->data[0]) + sizeof(req->data[1])){
             dali_transmit(req->data[0], req->data[1]);
             return;
         }
