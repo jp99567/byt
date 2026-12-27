@@ -1,5 +1,6 @@
 
 #pragma once
+#include <stdint.h>
 
 #ifdef __cplusplus
 namespace pru {
@@ -25,6 +26,7 @@ enum ResponseCode {
 	eOtBusError,
 	eOtOk,
     eDaliTxOk, // transmitted successfully
+    eDaliTxCollision, // collision occurred during DALI transmission
     eDaliInternalError, // internal error - message from controller is invalid
     eDaliBusy, // controller is busy by other transfer and cannot transmit
     eDaliLineBusy, // DALI line is low (busy) - possible collision

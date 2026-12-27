@@ -51,11 +51,11 @@ static int timeWithinTolerance(unsigned elapsed, unsigned expected)
            elapsed <= expected + cDurTolerance;
 }
 
-static void enterRxError(void)
+static void enterRxError(enum ResponseCode code)
 {
     int bus = dali_bus();
 
-    send_status(eDaliRxError);
+    send_status(code);
     sState = eStateRxError;
     sRxLastBus = bus;
     sRxHighSince = bus ? timer() : 0;
@@ -64,7 +64,7 @@ static void enterRxError(void)
 static void receiveBit(int value)
 {
     if(sRxBitCount == 32){
-        enterRxError();
+        enterRxError(eDaliRxError);
         return;
     }
 
@@ -78,7 +78,7 @@ static int check_and_set_bus(int value)
     if(!value){
         // It is expected bus state is high otherwise collison has occurred.
         if(!dali_bus()){
-            enterRxError();
+            enterRxError(eDaliTxCollision);
             dali_set_bus(1);
             return 0;
         }
@@ -94,7 +94,7 @@ static void finishRxFrame(void)
         sState = eStateRxIdle;
     }
     else{
-        enterRxError();
+        enterRxError(eDaliRxError);
     }
 }
 
@@ -106,7 +106,7 @@ static void receiveStart(void)
     if(bus != sRxLastBus){
         unsigned elapsed = now - sT0;
         if(!bus || !timeWithinTolerance(elapsed, cDurHalfBit)){
-            enterRxError();
+            enterRxError(eDaliRxError);
             return;
         }
 
@@ -117,7 +117,7 @@ static void receiveStart(void)
         sState = eStateRxReceive;
     }
     else if(now - sT0 > cDurHalfBit + cDurTolerance){
-        enterRxError();
+        enterRxError(eDaliRxError);
     }
 }
 
@@ -136,7 +136,7 @@ static void receiveFrame(void)
 
         if(sRxBoundaryPending){
             if(!timeWithinTolerance(elapsed, cDurHalfBit)){
-                enterRxError();
+                enterRxError(eDaliRxError);
                 return;
             }
             sRxBoundaryPending = 0;
@@ -161,7 +161,7 @@ static void receiveFrame(void)
             }
         }
         else{
-            enterRxError();
+            enterRxError(eDaliRxError);
             return;
         }
 
@@ -181,7 +181,7 @@ static void receiveFrame(void)
             ? cDurHalfBit + cDurTolerance
             : 2 * cDurHalfBit + cDurTolerance;
         if(elapsed > maxInterval){
-            enterRxError();
+            enterRxError(eDaliRxError);
         }
     }
 }
