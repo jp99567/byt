@@ -160,16 +160,12 @@ struct DaliBridge::State : std::enable_shared_from_this<State> {
                     continue;
                 throwSystemError("DALI accept");
             }
-            if(client.is_open() || pendingTx) {
+            if(client.is_open()) {
                 LogINFO("DALI client rejected: bridge busy");
                 ::close(fd);
                 continue;
             }
             client.assign(fd);
-            {
-                std::lock_guard<std::mutex> lock(eventLock);
-                activeClient.store(++nextClient);
-            }
             LogINFO("DALI client connected");
             read();
         }
@@ -179,18 +175,15 @@ struct DaliBridge::State : std::enable_shared_from_this<State> {
     void read()
     {
         auto weak = weak_from_this();
-        const auto generation = activeClient.load();
         client.async_wait(boost::asio::posix::stream_descriptor::wait_read,
-            strand.wrap([weak, generation](const boost::system::error_code& ec) {
+            strand.wrap([weak](const boost::system::error_code& ec) {
                 if(auto self = weak.lock())
-                    self->readReady(ec, generation);
+                    self->readReady(ec);
             }));
     }
 
-    void readReady(const boost::system::error_code& ec, uint64_t generation)
+    void readReady(const boost::system::error_code& ec)
     {
-        if(generation != activeClient.load())
-            return;
         if(ec) {
             if(ec != boost::asio::error::operation_aborted) {
                 LogERR("DALI read wait: {}", ec.message());
@@ -216,16 +209,12 @@ struct DaliBridge::State : std::enable_shared_from_this<State> {
         }
         logRecord("client -> bridge", data.data(), std::min<std::size_t>(size, data.size()));
         if(size != recordSize || word(data.data()) != pru::eCmdDaliTransmit ||
-           !validFrame(data.data()) || pendingTx) {
-            LogERR("DALI invalid or overlapping client command (size {})", size);
+           !validFrame(data.data())) {
+            LogERR("DALI invalid or malformed command (size {})", size);
             disconnect();
             return;
         }
-        pendingTx = true;
-        {
-            std::lock_guard<std::mutex> lock(eventLock);
-            txStartEvent = eventSequence;
-        }
+
         if(!pru->send(data.data(), data.size())) {
             LogERR("DALI PRU write failed; transmit outcome unknown");
             disconnect();
@@ -236,34 +225,21 @@ struct DaliBridge::State : std::enable_shared_from_this<State> {
 
     void onPru(Buffer data)
     {
-        uint64_t generation;
-        uint64_t sequence;
-        {
-            std::lock_guard<std::mutex> lock(eventLock);
-            generation = activeClient.load();
-            sequence = ++eventSequence;
-        }
         logRecord("PRU -> bridge", data.data(), data.size());
         auto weak = weak_from_this();
-        strand.post([weak, generation, sequence, data = std::move(data)]() mutable {
+        strand.post([weak, data = std::move(data)]() mutable {
             if(auto self = weak.lock())
-                self->deliver(std::move(data), generation, sequence);
+                self->deliver(std::move(data));
         });
     }
 
-    void deliver(Buffer data, uint64_t generation, uint64_t sequence)
+    void deliver(Buffer data)
     {
         if(!validEvent(data)) {
             LogERR("DALI invalid PRU event (size {})", data.size());
-            if(generation && generation == activeClient.load())
-                disconnect();
+            disconnect();
             return;
         }
-        const auto code = word(data.data());
-        if(pendingTx && sequence > txStartEvent && isTxStatus(code))
-            pendingTx = false;
-        if(!generation || generation != activeClient.load())
-            return;
         if(outgoing.size() >= maxQueuedRecords) {
             LogERR("DALI client is not reading; disconnecting");
             disconnect();
@@ -285,12 +261,9 @@ struct DaliBridge::State : std::enable_shared_from_this<State> {
                     continue;
                 if(errno == EAGAIN || errno == EWOULDBLOCK) {
                     auto weak = weak_from_this();
-                    const auto generation = activeClient.load();
                     client.async_wait(boost::asio::posix::stream_descriptor::wait_write,
-                        strand.wrap([weak, generation](const boost::system::error_code& ec) {
+                        strand.wrap([weak](const boost::system::error_code& ec) {
                             if(auto self = weak.lock()) {
-                                if(generation != self->activeClient.load())
-                                    return;
                                 if(ec) {
                                     if(ec != boost::asio::error::operation_aborted) {
                                         LogERR("DALI write wait: {}", ec.message());
@@ -318,10 +291,6 @@ struct DaliBridge::State : std::enable_shared_from_this<State> {
 
     void disconnect()
     {
-        {
-            std::lock_guard<std::mutex> lock(eventLock);
-            activeClient.store(0);
-        }
         boost::system::error_code ec;
         client.close(ec);
         if(ec)
@@ -338,13 +307,6 @@ struct DaliBridge::State : std::enable_shared_from_this<State> {
     bool ownsPath = false;
     dev_t socketDevice = 0;
     ino_t socketInode = 0;
-    // Atomically associate PRU events with the client and TX active on receipt.
-    std::mutex eventLock;
-    std::atomic<uint64_t> activeClient { 0 };
-    uint64_t eventSequence = 0;
-    uint64_t nextClient = 0;
-    uint64_t txStartEvent = 0;
-    bool pendingTx = false;
     std::deque<Buffer> outgoing;
 };
 
