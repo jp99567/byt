@@ -3,7 +3,6 @@
 #include "DaliBridge.h"
 #include "pru/rpm_iface.h"
 #include <array>
-#include <chrono>
 #include <cstring>
 #include <fcntl.h>
 #include <stdexcept>
@@ -139,7 +138,7 @@ TEST_CASE("DaliBridge exchanges DALI records and unsubscribes")
     CHECK(::access(dir.socketPath().c_str(), F_OK) == -1);
 }
 
-TEST_CASE("DaliBridge rejects additional clients and drains disconnected TX")
+TEST_CASE("DaliBridge accepts a new client after disconnect")
 {
     TestDirectory dir;
     boost::asio::io_service io;
@@ -160,23 +159,23 @@ TEST_CASE("DaliBridge rejects additional clients and drains disconnected TX")
     first.close();
     pump(io);
 
-    Client draining(dir.socketPath());
-    pump(io);
-    CHECK(::recv(draining.fd, &byte, 1, MSG_DONTWAIT) == 0);
-    daliEvent(*pru).notify(status(pru::eDaliTxOk));
-    pump(io);
-
     Client next(dir.socketPath());
     pump(io);
     CHECK(::recv(next.fd, &byte, 1, MSG_DONTWAIT) == -1);
     CHECK((errno == EAGAIN || errno == EWOULDBLOCK));
-    const auto rx = frame(pru::eDaliReceived, 8, 0x7f);
-    daliEvent(*pru).notify(rx);
+    const auto command = frame(pru::eCmdDaliTransmit, 16, 0x1234);
+    next.send(command);
     pump(io);
-    CHECK(next.receive() == rx);
+    REQUIRE(sentToPru.size() == 2);
+    CHECK(sentToPru.back() == command);
+
+    const auto tx = status(pru::eDaliTxOk);
+    daliEvent(*pru).notify(tx);
+    pump(io);
+    CHECK(next.receive() == tx);
 }
 
-TEST_CASE("DaliBridge disconnects invalid and overlapping commands")
+TEST_CASE("DaliBridge rejects invalid commands and forwards consecutive commands")
 {
     TestDirectory dir;
     boost::asio::io_service io;
@@ -206,31 +205,35 @@ TEST_CASE("DaliBridge disconnects invalid and overlapping commands")
     pump(io);
     client.send(command);
     pump(io);
-    REQUIRE(sentToPru.size() == 1);
-    uint8_t byte;
-    CHECK(::recv(client.fd, &byte, 1, MSG_DONTWAIT) == 0);
+    REQUIRE(sentToPru.size() == 2);
+    CHECK(sentToPru[0] == command);
+    CHECK(sentToPru[1] == command);
+    const auto tx = status(pru::eDaliTxOk);
+    daliEvent(*pru).notify(tx);
+    pump(io);
+    CHECK(client.receive() == tx);
 }
 
-TEST_CASE("DaliBridge isolates invalid PRU events from new clients")
+TEST_CASE("DaliBridge disconnects on invalid PRU events")
 {
     TestDirectory dir;
     boost::asio::io_service io;
     auto pru = std::make_shared<Pru>();
     DaliBridge bridge(io, pru, dir.socketPath());
-
-    daliEvent(*pru).notify(status(pru::eDaliReceived));
     Client client(dir.socketPath());
     pump(io);
-
-    const auto rx = frame(pru::eDaliReceived, 8, 0xab);
-    daliEvent(*pru).notify(rx);
-    pump(io);
-    CHECK(client.receive() == rx);
 
     daliEvent(*pru).notify(frame(pru::eDaliReceived, 8, 0x100));
     pump(io);
     uint8_t byte;
     CHECK(::recv(client.fd, &byte, 1, MSG_DONTWAIT) == 0);
+
+    Client next(dir.socketPath());
+    pump(io);
+    const auto rx = frame(pru::eDaliReceived, 8, 0xab);
+    daliEvent(*pru).notify(rx);
+    pump(io);
+    CHECK(next.receive() == rx);
 }
 
 TEST_CASE("DaliBridge does not replace or remove other filesystem entries")
@@ -264,6 +267,7 @@ TEST_CASE("DaliBridge disconnects after a PRU write failure")
     boost::asio::io_service io;
     auto pru = std::make_shared<Pru>();
     DaliBridge bridge(io, pru, dir.socketPath());
+    sentToPru.clear();
     Client client(dir.socketPath());
     pump(io);
 
@@ -276,5 +280,9 @@ TEST_CASE("DaliBridge disconnects after a PRU write failure")
 
     Client next(dir.socketPath());
     pump(io);
-    CHECK(::recv(next.fd, &byte, 1, MSG_DONTWAIT) == 0);
+    const auto command = frame(pru::eCmdDaliTransmit, 16, 0x5678);
+    next.send(command);
+    pump(io);
+    REQUIRE(sentToPru.size() == 2);
+    CHECK(sentToPru.back() == command);
 }

@@ -240,6 +240,8 @@ struct DaliBridge::State : std::enable_shared_from_this<State> {
             disconnect();
             return;
         }
+        if(!client.is_open())
+            return;
         if(outgoing.size() >= maxQueuedRecords) {
             LogERR("DALI client is not reading; disconnecting");
             disconnect();

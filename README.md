@@ -9,10 +9,9 @@ restrictive umask (for example `0007`) to avoid a permission window during
 creation. Only one client may be connected. DALI records are logged at debug
 level, including PRU events received with no client.
 
-The bridge permits one outstanding transmit. If its client disconnects, new
-clients are rejected until the PRU returns the terminal status. If the PRU
-never returns a status, or a PRU write fails, restart the service after
-investigating the PRU.
+The bridge forwards valid commands without tracking outstanding transmits.
+After a disconnect, a new client may receive events from earlier activity and
+must handle them appropriately. A PRU write failure disconnects the client.
 The socket is removed on clean shutdown. After an unclean shutdown, remove a
 stale `/run/dali.sock` before restarting; the bridge does not replace existing
 paths.
